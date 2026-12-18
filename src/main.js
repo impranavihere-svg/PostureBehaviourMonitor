@@ -17,11 +17,37 @@ import {
 } from './modules/calibration.js';
 import { audioAlert } from './modules/audioAlert.js';
 import { PostureMonitor } from './modules/postureMonitor.js';
+import { breakReminder } from './modules/breakReminder.js';
 
 const ui = new UIController();
 const visualizer = new PoseVisualizer(ui.outputCanvas);
 const calibrationSession = new CalibrationSession();
 const postureMonitor = new PostureMonitor();
+
+// Configure smart break reminder callbacks
+breakReminder.onTrigger = ({ reason }) => {
+  const mins = Math.round(breakReminder.breakIntervalMs / 60000);
+  const msg = reason === 'snooze_expired'
+    ? 'Your 5-minute snooze has ended. Take a moment to step away, stretch, and rest your eyes.'
+    : `You've been monitoring continuously for ${mins} minutes. Time to stand up, stretch, and rest your eyes.`;
+  ui.showBreakReminder(true, 'Time for a Healthy Break!', msg);
+  audioAlert.playBreakChime();
+};
+
+breakReminder.onTakeBreak = () => {
+  ui.showBreakReminder(false);
+  audioAlert.stopBreakChime();
+};
+
+breakReminder.onSnooze = () => {
+  ui.showBreakReminder(false);
+  audioAlert.stopBreakChime();
+};
+
+breakReminder.onDismiss = () => {
+  ui.showBreakReminder(false);
+  audioAlert.stopBreakChime();
+};
 
 let isMonitoring = false;
 let hasPersonDetected = false;
@@ -104,16 +130,20 @@ async function startMonitoring() {
     lastVideoTime = -1;
 
     postureMonitor.startSession(performance.now());
+    breakReminder.start();
     sessionStartedAt = new Date().toISOString();
     sessionAlreadySaved = false;
     ui.updateSessionStats(postureMonitor.getSessionStats());
     ui.renderEventsTable([]);
 
-    // Start 1-second interval to update session duration clock
+    // Start 1-second interval to update session duration clock & smart break reminder
     if (sessionTimerInterval) clearInterval(sessionTimerInterval);
     sessionTimerInterval = setInterval(() => {
       if (isMonitoring) {
         ui.updateSessionStats(postureMonitor.getSessionStats());
+        if (!calibrationSession.isActive) {
+          breakReminder.tick(1000);
+        }
       }
     }, 1000);
 
@@ -201,6 +231,11 @@ function stopMonitoring() {
   ui.clearCurrentMetrics();
   ui.showVideoPreview(false);
   ui.showWarningAlert(false);
+
+  // Stop smart break reminder and dismiss notifications
+  breakReminder.stop();
+  ui.showBreakReminder(false);
+  audioAlert.stopBreakChime();
 
   // Preserve session data on page until next session starts
   ui.updateSessionStats(postureMonitor.getSessionStats());
@@ -324,6 +359,9 @@ function runDetectionLoop() {
 function handleStartCalibration() {
   if (!isMonitoring || !hasPersonDetected || calibrationSession.isActive) return;
 
+  // Pause break reminder time accumulation during calibration
+  breakReminder.pause();
+
   ui.clearError();
   ui.showWarningAlert(false);
   ui.showCalibrationBanner(true);
@@ -345,6 +383,7 @@ function handleStartCalibration() {
     },
     // onComplete
     (newBaseline) => {
+      breakReminder.resume();
       personalBaseline = newBaseline;
       ui.showCalibrationBanner(false);
       ui.renderBaseline(personalBaseline);
@@ -360,6 +399,7 @@ function handleStartCalibration() {
     },
     // onError
     (errorMsg) => {
+      breakReminder.resume();
       ui.showCalibrationBanner(false);
       ui.showError(errorMsg);
       ui.setControlsState({
@@ -384,6 +424,7 @@ function handleResetCalibration() {
   if (calibrationSession.isActive) {
     calibrationSession.cancel();
     ui.showCalibrationBanner(false);
+    breakReminder.resume();
   }
 
   removeStoredBaseline();
@@ -427,6 +468,28 @@ ui.startBtn.addEventListener('click', startMonitoring);
 ui.stopBtn.addEventListener('click', stopMonitoring);
 ui.calibrateBtn.addEventListener('click', handleStartCalibration);
 ui.resetCalibrateBtn.addEventListener('click', handleResetCalibration);
+
+// Smart Break Reminder Action Buttons
+if (ui.breakTakeBtn) {
+  ui.breakTakeBtn.addEventListener('click', () => {
+    breakReminder.takeBreak();
+  });
+}
+if (ui.breakSnoozeBtn) {
+  ui.breakSnoozeBtn.addEventListener('click', () => {
+    breakReminder.snooze();
+  });
+}
+if (ui.breakDismissBtn) {
+  ui.breakDismissBtn.addEventListener('click', () => {
+    breakReminder.dismiss();
+  });
+}
+
+// Safely handle tab visibility changes to avoid idle time drift
+document.addEventListener('visibilitychange', () => {
+  breakReminder.handleVisibilityChange(document.hidden);
+});
 
 // Clean up camera stream if user navigates away or closes tab
 window.addEventListener('beforeunload', () => {

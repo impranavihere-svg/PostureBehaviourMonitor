@@ -32,6 +32,14 @@ export class UIController {
     this.calibrationProgressBar = document.getElementById('calibrationProgressBar');
     this.calibrationCountdown = document.getElementById('calibrationCountdown');
 
+    // Break Reminder Banner
+    this.breakReminderAlert = document.getElementById('breakReminderAlert');
+    this.breakReminderTitle = document.getElementById('breakReminderTitle');
+    this.breakReminderMessage = document.getElementById('breakReminderMessage');
+    this.breakTakeBtn = document.getElementById('breakTakeBtn');
+    this.breakSnoozeBtn = document.getElementById('breakSnoozeBtn');
+    this.breakDismissBtn = document.getElementById('breakDismissBtn');
+
     // Metrics Elements
     this.baselineTimestamp = document.getElementById('baselineTimestamp');
 
@@ -191,6 +199,27 @@ export class UIController {
       this.warningAlert.classList.remove('hidden');
     } else {
       this.warningAlert.classList.add('hidden');
+    }
+  }
+
+  /**
+   * Shows or hides the smart break reminder notification banner.
+   * @param {boolean} show
+   * @param {string} [title]
+   * @param {string} [message]
+   */
+  showBreakReminder(show, title = 'Time for a Healthy Break!', message = '') {
+    if (!this.breakReminderAlert) return;
+    if (show) {
+      if (this.breakReminderTitle && title) {
+        this.breakReminderTitle.textContent = title;
+      }
+      if (this.breakReminderMessage && message) {
+        this.breakReminderMessage.textContent = message;
+      }
+      this.breakReminderAlert.classList.remove('hidden');
+    } else {
+      this.breakReminderAlert.classList.add('hidden');
     }
   }
 

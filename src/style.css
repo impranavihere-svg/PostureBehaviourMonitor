@@ -293,6 +293,144 @@ body {
   text-align: right;
 }
 
+/* Smart Break Reminder Banner */
+.break-reminder-alert {
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-left: 4px solid #16a34a;
+  color: #14532d;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.12);
+  animation: slideIn 0.25s ease-out;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.break-reminder-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.break-reminder-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.break-reminder-icon {
+  font-size: 1.4rem;
+  line-height: 1.2;
+}
+
+.break-reminder-text-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  flex: 1;
+}
+
+.break-reminder-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #14532d;
+}
+
+.break-reminder-text {
+  font-size: 0.9rem;
+  color: #166534;
+  line-height: 1.45;
+}
+
+.break-reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding-left: 2.15rem;
+}
+
+.btn-break-take {
+  background-color: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.85rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: background-color 0.15s ease, transform 0.05s ease;
+}
+
+.btn-break-take:hover {
+  background-color: #15803d;
+}
+
+.btn-break-take:active {
+  transform: translateY(1px);
+}
+
+.btn-break-snooze {
+  background-color: #ffffff;
+  color: #374151;
+  border: 1px solid #d1d5db;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.85rem;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+
+.btn-break-snooze:hover {
+  background-color: #f3f4f6;
+  border-color: #9ca3af;
+}
+
+.btn-break-snooze:active {
+  transform: translateY(1px);
+}
+
+.btn-break-dismiss {
+  background-color: transparent;
+  color: #6b7280;
+  border: 1px solid transparent;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.75rem;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-break-dismiss:hover {
+  color: #1f2937;
+  background-color: rgba(0, 0, 0, 0.05);
+}
+
+@media (max-width: 560px) {
+  .break-reminder-actions {
+    padding-left: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .btn-break-take, .btn-break-snooze, .btn-break-dismiss {
+    justify-content: center;
+    width: 100%;
+  }
+}
+
 /* Error Alert */
 .error-alert {
   display: flex;

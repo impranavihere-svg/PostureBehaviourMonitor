@@ -71,6 +71,32 @@
             </div>
           </div>
 
+          <!-- Smart Break Reminder Notification Banner -->
+          <div id="breakReminderAlert" class="break-reminder-alert hidden" role="region" aria-label="Smart Break Reminder">
+            <div class="break-reminder-content">
+              <div class="break-reminder-header">
+                <span class="break-reminder-icon">☕</span>
+                <div class="break-reminder-text-wrap">
+                  <strong id="breakReminderTitle" class="break-reminder-title">Time for a Healthy Break!</strong>
+                  <p id="breakReminderMessage" class="break-reminder-text">
+                    You've been monitoring your posture for 30 minutes. Stand up, stretch, and rest your eyes.
+                  </p>
+                </div>
+              </div>
+              <div class="break-reminder-actions">
+                <button id="breakTakeBtn" class="btn btn-break-take" type="button" title="Take a break and reset reminder timer">
+                  <span class="btn-icon">🧘</span> Take a Break
+                </button>
+                <button id="breakSnoozeBtn" class="btn btn-break-snooze" type="button" title="Remind again in 5 minutes">
+                  <span class="btn-icon">⏱️</span> Snooze for 5 Minutes
+                </button>
+                <button id="breakDismissBtn" class="btn btn-break-dismiss" type="button" title="Dismiss this reminder">
+                  <span class="btn-icon">✕</span> Dismiss
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- System/Hardware Error Alert -->
           <div id="errorAlert" class="error-alert hidden" role="alert">
             <span class="error-icon">⚠️</span>

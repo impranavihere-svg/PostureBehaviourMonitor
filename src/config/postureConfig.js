@@ -19,5 +19,11 @@ export const POSTURE_CONFIG = {
   alertCooldownMs: 10000,      // 10 seconds
 
   // Maximum number of recent events to display in the session history list
-  maxRecentEvents: 10
+  maxRecentEvents: 10,
+
+  // Smart break reminder configuration (configurable)
+  breakReminder: {
+    breakIntervalMs: 30 * 60 * 1000, // 30 minutes of active monitoring (1,800,000 ms)
+    snoozeIntervalMs: 5 * 60 * 1000  // 5 minutes snooze (300,000 ms)
+  }
 };
