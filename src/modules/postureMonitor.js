@@ -10,6 +10,7 @@ import { audioAlert } from './audioAlert.js';
 export class PostureMonitor {
   constructor() {
     this.sessionStartTime = null;
+    this.sessionEndTime = null;
     this.totalAlerts = 0;
     this.events = [];
     this.longestSustainedDurationMs = 0;
@@ -50,6 +51,7 @@ export class PostureMonitor {
    */
   startSession(timestamp = performance.now()) {
     this.sessionStartTime = timestamp;
+    this.sessionEndTime = null;
     this.totalAlerts = 0;
     this.events = [];
     this.longestSustainedDurationMs = 0;
@@ -58,10 +60,11 @@ export class PostureMonitor {
   }
 
   /**
-   * Stops the active session and closes any ongoing events cleanly.
+   * Stops the active session, freezes sessionEndTime, and closes ongoing events cleanly.
    * @param {number} timestamp
    */
   stopSession(timestamp = performance.now()) {
+    this.sessionEndTime = timestamp;
     for (const key of Object.keys(this.metricStates)) {
       const state = this.metricStates[key];
       if (state.isSustained && state.activeEvent) {
@@ -285,7 +288,8 @@ export class PostureMonitor {
   getSessionStats(timestamp = performance.now()) {
     let sessionSeconds = 0;
     if (this.sessionStartTime !== null) {
-      sessionSeconds = Math.max(0, Math.floor((timestamp - this.sessionStartTime) / 1000));
+      const effectiveEnd = this.sessionEndTime !== null ? this.sessionEndTime : timestamp;
+      sessionSeconds = Math.max(0, Math.floor((effectiveEnd - this.sessionStartTime) / 1000));
     }
 
     const mins = Math.floor(sessionSeconds / 60);
@@ -305,12 +309,14 @@ export class PostureMonitor {
 
   /** Returns a JSON-safe payload for persisting the completed session. */
   getPersistencePayload(startedAt, endedAt) {
-    const stats = this.getSessionStats();
+    const effectiveEnd = this.sessionEndTime !== null ? this.sessionEndTime : performance.now();
+    const stats = this.getSessionStats(effectiveEnd);
     const longest = Number.parseFloat(stats.longestSustainedStr) || 0;
+    const startRef = this.sessionStartTime ?? effectiveEnd;
     return {
       startedAt,
       endedAt,
-      durationSeconds: Math.max(0, Math.round((performance.now() - (this.sessionStartTime ?? performance.now())) / 1000)),
+      durationSeconds: Math.max(0, Math.round((effectiveEnd - startRef) / 1000)),
       totalAlerts: this.totalAlerts,
       totalEvents: this.events.length,
       longestSustainedSeconds: longest,

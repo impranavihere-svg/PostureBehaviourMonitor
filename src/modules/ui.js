@@ -236,35 +236,37 @@ export class UIController {
   }
 
   /**
-   * Renders recent sustained posture events in the session table.
+   * Renders recent sustained posture events in the session table using safe DOM methods.
    * @param {Array<{ timeStr: string, measurement: string, peakDeviation: number, durationMs: number, type: string }>} events
    */
   renderEventsTable(events) {
+    if (!this.eventsTableBody) return;
+    this.eventsTableBody.replaceChildren();
+
     if (!events || events.length === 0) {
-      this.eventsTableBody.innerHTML = `
-        <tr id="emptyEventsRow">
-          <td colspan="5" class="empty-events-cell">No sustained posture events in this session.</td>
-        </tr>
-      `;
+      const emptyTr = document.createElement('tr');
+      emptyTr.id = 'emptyEventsRow';
+      const emptyTd = document.createElement('td');
+      emptyTd.colSpan = 5;
+      emptyTd.className = 'empty-events-cell';
+      emptyTd.textContent = 'No sustained posture events in this session.';
+      emptyTr.appendChild(emptyTd);
+      this.eventsTableBody.appendChild(emptyTr);
       return;
     }
 
-    const rowsHtml = events
-      .map((evt) => {
-        const durationSec = Math.round(evt.durationMs / 1000);
-        return `
-          <tr>
-            <td>${evt.timeStr || '--'}</td>
-            <td><strong>${evt.measurement}</strong></td>
-            <td>+${evt.peakDeviation ? evt.peakDeviation.toFixed(1) : '0.0'}°</td>
-            <td>${durationSec}s</td>
-            <td><span class="event-type-badge">${evt.type || 'Sustained'}</span></td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    this.eventsTableBody.innerHTML = rowsHtml;
+    for (const evt of events) {
+      const durationSec = Math.round((evt?.durationMs || 0) / 1000);
+      const tr = createSafeEventRow({
+        time: evt?.timeStr || '--',
+        measurement: evt?.measurement || '--',
+        peakDeviation: evt?.peakDeviation,
+        durationSeconds: durationSec,
+        type: evt?.type || 'Sustained',
+        typeFirst: false
+      });
+      this.eventsTableBody.appendChild(tr);
+    }
   }
 
   /**
@@ -422,23 +424,26 @@ export class UIController {
   }
 
   /**
-   * Renders the list of historical sessions retrieved from GET /api/sessions.
+   * Renders the list of historical sessions retrieved from GET /api/sessions using safe DOM methods.
    * @param {Array<object>} sessions
    * @param {(sessionId: number) => void} onSelectSession
    */
   renderHistoryTable(sessions, onSelectSession) {
     if (!this.historyTableBody) return;
+    this.historyTableBody.replaceChildren();
 
     if (!sessions || sessions.length === 0) {
-      this.historyTableBody.innerHTML = `
-        <tr>
-          <td colspan="7" class="empty-events-cell">No saved sessions found in database. Complete a monitoring session to save one.</td>
-        </tr>
-      `;
+      const emptyTr = document.createElement('tr');
+      const emptyTd = document.createElement('td');
+      emptyTd.colSpan = 7;
+      emptyTd.className = 'empty-events-cell';
+      emptyTd.textContent = 'No saved sessions found in database. Complete a monitoring session to save one.';
+      emptyTr.appendChild(emptyTd);
+      this.historyTableBody.appendChild(emptyTr);
       return;
     }
 
-    const rowsHtml = sessions.map((s, index) => {
+    sessions.forEach((s, index) => {
       const dateStr = s.startedAt
         ? new Date(s.startedAt).toLocaleString([], {
             month: 'short',
@@ -451,39 +456,51 @@ export class UIController {
       const mins = Math.floor((s.durationSeconds || 0) / 60);
       const secs = (s.durationSeconds || 0) % 60;
       const durationStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      const longestStr = s.longestSustainedSeconds ? `${s.longestSustainedSeconds.toFixed(1)}s` : '--';
+      const longestStr = s.longestSustainedSeconds ? `${Number(s.longestSustainedSeconds).toFixed(1)}s` : '--';
 
-      return `
-        <tr>
-          <td>#${s.id || index + 1}</td>
-          <td>${dateStr}</td>
-          <td>${durationStr}</td>
-          <td><span class="stat-badge">${s.totalAlerts ?? 0}</span></td>
-          <td><strong>${s.totalEvents ?? (s.events ? s.events.length : 0)}</strong></td>
-          <td>${longestStr}</td>
-          <td>
-            <button class="btn btn-outline btn-sm history-view-btn" data-session-id="${s.id}" type="button">
-              View Details
-            </button>
-          </td>
-        </tr>
-      `;
-    }).join('');
+      const tr = document.createElement('tr');
 
-    this.historyTableBody.innerHTML = rowsHtml;
+      const tdId = document.createElement('td');
+      tdId.textContent = `#${s.id || index + 1}`;
 
-    // Attach click listeners to "View Details" buttons
-    const buttons = this.historyTableBody.querySelectorAll('.history-view-btn');
-    buttons.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        const id = Number(e.currentTarget.getAttribute('data-session-id'));
-        if (onSelectSession) onSelectSession(id);
+      const tdDate = document.createElement('td');
+      tdDate.textContent = dateStr;
+
+      const tdDur = document.createElement('td');
+      tdDur.textContent = durationStr;
+
+      const tdAlerts = document.createElement('td');
+      const alertBadge = document.createElement('span');
+      alertBadge.className = 'stat-badge';
+      alertBadge.textContent = String(s.totalAlerts ?? 0);
+      tdAlerts.appendChild(alertBadge);
+
+      const tdEvents = document.createElement('td');
+      const strongEvents = document.createElement('strong');
+      strongEvents.textContent = String(s.totalEvents ?? (s.events ? s.events.length : 0));
+      tdEvents.appendChild(strongEvents);
+
+      const tdLongest = document.createElement('td');
+      tdLongest.textContent = longestStr;
+
+      const tdAction = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-outline btn-sm history-view-btn';
+      btn.type = 'button';
+      btn.setAttribute('data-session-id', String(s.id));
+      btn.textContent = 'View Details';
+      btn.addEventListener('click', () => {
+        if (onSelectSession) onSelectSession(Number(s.id));
       });
+      tdAction.appendChild(btn);
+
+      tr.append(tdId, tdDate, tdDur, tdAlerts, tdEvents, tdLongest, tdAction);
+      this.historyTableBody.appendChild(tr);
     });
   }
 
   /**
-   * Displays the details card for a specific historical session.
+   * Displays the details card for a specific historical session using safe DOM methods.
    * @param {object} session
    */
   showHistoryDetail(session) {
@@ -499,30 +516,39 @@ export class UIController {
 
     this.hdAlerts.textContent = session.totalAlerts ?? 0;
     this.hdEventsCount.textContent = session.totalEvents ?? (session.events ? session.events.length : 0);
-    this.hdLongest.textContent = session.longestSustainedSeconds ? `${session.longestSustainedSeconds.toFixed(1)}s` : '--';
+    this.hdLongest.textContent = session.longestSustainedSeconds ? `${Number(session.longestSustainedSeconds).toFixed(1)}s` : '--';
 
-    // Render events table for this session
+    // Render events table safely using DOM textContent (prevents Stored XSS)
     const events = session.events || [];
+    this.hdEventsTableBody.replaceChildren();
     if (events.length === 0) {
-      this.hdEventsTableBody.innerHTML = `<tr><td colspan="5" class="empty-events-cell">No sustained deviation events recorded in this session.</td></tr>`;
+      const emptyTr = document.createElement('tr');
+      const emptyTd = document.createElement('td');
+      emptyTd.colSpan = 5;
+      emptyTd.className = 'empty-events-cell';
+      emptyTd.textContent = 'No sustained deviation events recorded in this session.';
+      emptyTr.appendChild(emptyTd);
+      this.hdEventsTableBody.appendChild(emptyTr);
     } else {
-      this.hdEventsTableBody.innerHTML = events.map((e) => `
-        <tr>
-          <td>${e.occurredAt || '--'}</td>
-          <td><strong>${e.measurement}</strong></td>
-          <td><span class="event-type-badge">${e.eventType || 'Sustained'}</span></td>
-          <td>+${e.peakDeviation ? Number(e.peakDeviation).toFixed(1) : '0.0'}°</td>
-          <td>${e.durationSeconds || 0}s</td>
-        </tr>
-      `).join('');
+      for (const e of events) {
+        const tr = createSafeEventRow({
+          time: e?.occurredAt || '--',
+          measurement: e?.measurement || '--',
+          peakDeviation: e?.peakDeviation,
+          durationSeconds: e?.durationSeconds || 0,
+          type: e?.eventType || 'Sustained',
+          typeFirst: true
+        });
+        this.hdEventsTableBody.appendChild(tr);
+      }
     }
 
     // Reset insights panel
     if (this.hdInsightsPanel) this.hdInsightsPanel.classList.add('hidden');
     if (this.hdInsightsStatus) this.hdInsightsStatus.textContent = '';
-    if (this.hdInsightsSummary) this.hdInsightsSummary.innerHTML = '';
+    if (this.hdInsightsSummary) this.hdInsightsSummary.replaceChildren();
     if (this.hdInsightsRecommendation) {
-      this.hdInsightsRecommendation.innerHTML = '';
+      this.hdInsightsRecommendation.replaceChildren();
       this.hdInsightsRecommendation.classList.add('hidden');
     }
     if (this.hdFetchInsightsBtn) {
@@ -593,6 +619,47 @@ export class UIController {
 
     this.hdInsightsPanel.classList.remove('hidden');
   }
+}
+
+/**
+ * Builds a table row element safely using textContent (zero HTML interpolation)
+ * to prevent stored XSS from session event payloads.
+ * @param {{ time: string, measurement: string, peakDeviation: number|null|undefined, durationSeconds: number, type: string, typeFirst?: boolean }} evt
+ * @param {Document} [doc]
+ * @returns {HTMLTableRowElement}
+ */
+export function createSafeEventRow(evt, doc = document) {
+  const tr = doc.createElement('tr');
+
+  const tdTime = doc.createElement('td');
+  tdTime.textContent = String(evt.time ?? '--');
+
+  const tdMeasurement = doc.createElement('td');
+  const strong = doc.createElement('strong');
+  strong.textContent = String(evt.measurement ?? '--');
+  tdMeasurement.appendChild(strong);
+
+  const numericPeak = Number(evt.peakDeviation);
+  const peakText = Number.isFinite(numericPeak) && numericPeak !== 0 ? `+${numericPeak.toFixed(1)}°` : '+0.0°';
+  const tdPeak = doc.createElement('td');
+  tdPeak.textContent = peakText;
+
+  const tdDuration = doc.createElement('td');
+  tdDuration.textContent = `${Math.max(0, Math.round(Number(evt.durationSeconds) || 0))}s`;
+
+  const tdType = doc.createElement('td');
+  const badge = doc.createElement('span');
+  badge.className = 'event-type-badge';
+  badge.textContent = String(evt.type ?? 'Sustained');
+  tdType.appendChild(badge);
+
+  if (evt.typeFirst) {
+    tr.append(tdTime, tdMeasurement, tdType, tdPeak, tdDuration);
+  } else {
+    tr.append(tdTime, tdMeasurement, tdPeak, tdDuration, tdType);
+  }
+
+  return tr;
 }
 
 /**

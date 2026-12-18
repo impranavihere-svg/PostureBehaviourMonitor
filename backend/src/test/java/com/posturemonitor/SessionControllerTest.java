@@ -115,4 +115,84 @@ public class SessionControllerTest {
         mockMvc.perform(get("/api/sessions/999999"))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    @DisplayName("POST /api/sessions with endedAt earlier than startedAt returns 400 Bad Request")
+    void testEndedAtBeforeStartedAtReturns400() throws Exception {
+        String invalidOrderJson = """
+            {
+                "startedAt": "2026-10-23T18:10:00Z",
+                "endedAt": "2026-10-23T18:00:00Z",
+                "durationSeconds": 600,
+                "totalAlerts": 0,
+                "totalEvents": 0,
+                "longestSustainedSeconds": 0
+            }
+        """;
+
+        mockMvc.perform(post("/api/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidOrderJson))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /api/sessions with invalid nested EventRequest returns 400 Validation Failed")
+    void testInvalidNestedEventReturns400() throws Exception {
+        String invalidEventJson = """
+            {
+                "startedAt": "2026-10-23T18:00:00Z",
+                "endedAt": "2026-10-23T18:05:00Z",
+                "durationSeconds": 300,
+                "totalAlerts": 1,
+                "totalEvents": 1,
+                "longestSustainedSeconds": 10.0,
+                "events": [
+                    {
+                        "measurement": "   ",
+                        "type": "Sustained Deviation",
+                        "peakDeviation": -5.0,
+                        "durationSeconds": 10,
+                        "baselineValue": 5.0,
+                        "time": "10:02:13 PM"
+                    }
+                ]
+            }
+        """;
+
+        mockMvc.perform(post("/api/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidEventJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Validation failed"));
+    }
+
+    @Test
+    @DisplayName("POST /api/sessions with negative metrics or peakDeviation > 180 returns 400")
+    void testOutOfRangeNumericFieldsReturn400() throws Exception {
+        String outOfRangeJson = """
+            {
+                "startedAt": "2026-10-23T18:00:00Z",
+                "endedAt": "2026-10-23T18:05:00Z",
+                "durationSeconds": -10,
+                "totalAlerts": 0,
+                "totalEvents": 0,
+                "longestSustainedSeconds": 0,
+                "events": [
+                    {
+                        "measurement": "Head / Neck Angle",
+                        "type": "Sustained Deviation",
+                        "peakDeviation": 250.0,
+                        "durationSeconds": 5
+                    }
+                ]
+            }
+        """;
+
+        mockMvc.perform(post("/api/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(outOfRangeJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Validation failed"));
+    }
 }

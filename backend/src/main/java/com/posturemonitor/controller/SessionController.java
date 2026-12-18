@@ -12,6 +12,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,16 +30,43 @@ public class SessionController {
     @PostMapping("/sessions") @ResponseStatus(HttpStatus.CREATED)
     public PostureSession create(@Valid @RequestBody SessionRequest request) {
         PostureSession s = new PostureSession();
-        try { s.setStartedAt(Instant.parse(request.startedAt())); s.setEndedAt(Instant.parse(request.endedAt())); }
-        catch (Exception ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"startedAt and endedAt must be ISO-8601 timestamps"); }
-        s.setDurationSeconds(request.durationSeconds()); s.setTotalAlerts(request.totalAlerts());
-        s.setTotalEvents(request.totalEvents()); s.setLongestSustainedSeconds(request.longestSustainedSeconds());
+        Instant startedAt;
+        Instant endedAt;
+        try {
+            startedAt = Instant.parse(request.startedAt().trim());
+            endedAt = Instant.parse(request.endedAt().trim());
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "startedAt and endedAt must be ISO-8601 timestamps");
+        }
+        if (endedAt.isBefore(startedAt)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "endedAt must not be earlier than startedAt");
+        }
+        s.setStartedAt(startedAt);
+        s.setEndedAt(endedAt);
+        s.setDurationSeconds(request.durationSeconds());
+        s.setTotalAlerts(request.totalAlerts());
+        s.setTotalEvents(request.totalEvents());
+        s.setLongestSustainedSeconds(request.longestSustainedSeconds());
         if (request.events()!=null) for (SessionRequest.EventRequest item : request.events()) {
-            PostureEvent e = new PostureEvent(); e.setMeasurement(item.measurement()); e.setEventType(item.type());
-            e.setPeakDeviation(item.peakDeviation()); e.setDurationSeconds(item.durationSeconds());
-            e.setBaselineValue(item.baselineValue()); e.setOccurredAt(item.time()); s.addEvent(e);
+            PostureEvent e = new PostureEvent();
+            e.setMeasurement(item.measurement().trim());
+            e.setEventType(item.type().trim());
+            e.setPeakDeviation(item.peakDeviation());
+            e.setDurationSeconds(item.durationSeconds());
+            e.setBaselineValue(item.baselineValue());
+            e.setOccurredAt(item.time() != null ? item.time().trim() : null);
+            s.addEvent(e);
         }
         return repository.save(s);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, Object> handleValidationError(MethodArgumentNotValidException ex) {
+        List<String> errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(err -> err.getField() + ": " + err.getDefaultMessage())
+                .toList();
+        return Map.of("status", 400, "error", "Validation failed", "details", errors);
     }
     @GetMapping("/sessions") public List<PostureSession> history(){ return repository.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"startedAt")); }
     @GetMapping("/sessions/{id}") public PostureSession get(@PathVariable Long id){ return repository.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Session not found")); }

@@ -61,7 +61,38 @@ let lastSavedSessionId = null;
 let cachedSessions = [];
 const insightsButton = document.getElementById('generateInsightsBtn');
 const insightsStatus = document.getElementById('insightsStatus');
+const insightsPanel = document.getElementById('insightsPanel');
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8765/api';
+
+/**
+ * Resets the current-session AI insights panel and saved session state.
+ * Prevents previous session insights or IDs from leaking into a new session.
+ */
+function resetCurrentInsightsState(statusMessage = 'Stop a monitoring session and save it to generate insights.') {
+  lastSavedSessionId = null;
+  if (insightsButton) {
+    insightsButton.disabled = true;
+    insightsButton.textContent = 'Generate AI Posture Insights';
+  }
+  if (insightsPanel) {
+    insightsPanel.hidden = true;
+  }
+  const fields = ['insightsRisk', 'insightsDuration', 'insightsEvents', 'insightsProvider'];
+  for (const id of fields) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = id === 'insightsProvider' ? '' : '--';
+  }
+  const summaryEl = document.getElementById('insightsSummary');
+  if (summaryEl) summaryEl.replaceChildren();
+  const recEl = document.getElementById('insightsRecommendation');
+  if (recEl) {
+    recEl.replaceChildren();
+    recEl.classList.add('hidden');
+  }
+  const noteEl = document.getElementById('insightsNote');
+  if (noteEl) noteEl.textContent = '';
+  if (insightsStatus) insightsStatus.textContent = statusMessage;
+}
 
 /**
  * Initialize application state from localStorage and fetch saved sessions.
@@ -124,17 +155,19 @@ async function startMonitoring() {
     const videoHeight = ui.webcam.videoHeight || 480;
     visualizer.resize(videoWidth, videoHeight);
 
-    // 4. Begin new monitoring session
+    // 4. Begin new monitoring session with completely clean state
     isMonitoring = true;
     hasPersonDetected = false;
     lastVideoTime = -1;
 
+    resetCurrentInsightsState('Monitoring in progress. Stop and save the session to generate insights.');
     postureMonitor.startSession(performance.now());
     breakReminder.start();
     sessionStartedAt = new Date().toISOString();
     sessionAlreadySaved = false;
     ui.updateSessionStats(postureMonitor.getSessionStats());
     ui.renderEventsTable([]);
+    ui.showBreakReminder(false);
 
     // Start 1-second interval to update session duration clock & smart break reminder
     if (sessionTimerInterval) clearInterval(sessionTimerInterval);
@@ -177,9 +210,75 @@ async function startMonitoring() {
 }
 
 /**
- * Stops real-time detection, closes camera stream, and preserves session events on page.
+ * Persists an unsaved session cleanly at most once.
+ * Uses sendBeacon (with keepalive fetch fallback) during page unload to minimize data loss.
+ * @param {{ unloading?: boolean }} [options]
  */
-function stopMonitoring() {
+function persistActiveSessionOnce({ unloading = false } = {}) {
+  if (!sessionStartedAt || sessionAlreadySaved) {
+    return;
+  }
+
+  const startedAt = sessionStartedAt;
+  const endedAt = new Date().toISOString();
+  const payload = postureMonitor.getPersistencePayload(startedAt, endedAt);
+
+  // Mark saved synchronously before network dispatch to prevent duplicate submissions
+  sessionAlreadySaved = true;
+  sessionStartedAt = null;
+
+  const url = `${API_BASE_URL}/sessions`;
+  const jsonBody = JSON.stringify(payload);
+
+  if (unloading) {
+    let beaconSent = false;
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      try {
+        const blob = new Blob([jsonBody], { type: 'application/json' });
+        beaconSent = navigator.sendBeacon(url, blob);
+      } catch (err) {
+        beaconSent = false;
+      }
+    }
+    if (!beaconSent) {
+      try {
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: jsonBody,
+          keepalive: true
+        }).catch(() => {});
+      } catch (err) {
+        // Ignore network errors during unload
+      }
+    }
+    return;
+  }
+
+  if (insightsStatus) insightsStatus.textContent = 'Saving session to the backend…';
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: jsonBody
+  }).then(async (response) => {
+    if (!response.ok) throw new Error(`API returned ${response.status}`);
+    const savedSession = await response.json();
+    lastSavedSessionId = savedSession.id;
+    if (insightsButton) insightsButton.disabled = !lastSavedSessionId;
+    if (insightsStatus) insightsStatus.textContent = 'Session saved. Generate insights when ready.';
+    console.info('Posture session saved to backend.', lastSavedSessionId);
+    loadSessionHistory();
+  }).catch((error) => {
+    if (insightsStatus) insightsStatus.textContent = 'Could not save session. Start the backend and check MySQL, then try another session.';
+    console.warn('Could not save session to backend. The session remains available in this page only.', error);
+  });
+}
+
+/**
+ * Stops real-time detection, closes camera stream, and preserves session events on page.
+ * @param {{ unloading?: boolean }} [options]
+ */
+function stopMonitoring({ unloading = false } = {}) {
   isMonitoring = false;
   hasPersonDetected = false;
 
@@ -189,32 +288,9 @@ function stopMonitoring() {
     ui.showCalibrationBanner(false);
   }
 
-  // Stop session in posture monitor and persist its summary when the API is running.
+  // Stop session in posture monitor (freezes sessionEndTime) and persist once
   postureMonitor.stopSession(performance.now());
-  if (sessionStartedAt && !sessionAlreadySaved) {
-    const endedAt = new Date().toISOString();
-    const payload = postureMonitor.getPersistencePayload(sessionStartedAt, endedAt);
-    sessionAlreadySaved = true;
-    if (insightsStatus) insightsStatus.textContent = 'Saving session to the backend…';
-    fetch(`${API_BASE_URL}/sessions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }).then(async (response) => {
-      if (!response.ok) throw new Error(`API returned ${response.status}`);
-      const savedSession = await response.json();
-      lastSavedSessionId = savedSession.id;
-      if (insightsButton) insightsButton.disabled = !lastSavedSessionId;
-      if (insightsStatus) insightsStatus.textContent = 'Session saved. Generate insights when ready.';
-      console.info('Posture session saved to backend.', lastSavedSessionId);
-      // Automatically refresh historical sessions table
-      loadSessionHistory();
-    }).catch((error) => {
-      if (insightsStatus) insightsStatus.textContent = 'Could not save session. Start the backend and check MySQL, then try another session.';
-      console.warn('Could not save session to backend. The session remains available in this page only.', error);
-    });
-    sessionStartedAt = null;
-  }
+  persistActiveSessionOnce({ unloading });
 
   if (sessionTimerInterval !== null) {
     clearInterval(sessionTimerInterval);
@@ -359,7 +435,8 @@ function runDetectionLoop() {
 function handleStartCalibration() {
   if (!isMonitoring || !hasPersonDetected || calibrationSession.isActive) return;
 
-  // Pause break reminder time accumulation during calibration
+  // Clear active deviation timers & warnings before recalibrating and pause break timer
+  postureMonitor.resetAllMetricStates();
   breakReminder.pause();
 
   ui.clearError();
@@ -383,6 +460,8 @@ function handleStartCalibration() {
     },
     // onComplete
     (newBaseline) => {
+      postureMonitor.resetAllMetricStates();
+      ui.showWarningAlert(false);
       breakReminder.resume();
       personalBaseline = newBaseline;
       ui.showCalibrationBanner(false);
@@ -399,6 +478,7 @@ function handleStartCalibration() {
     },
     // onError
     (errorMsg) => {
+      postureMonitor.resetAllMetricStates();
       breakReminder.resume();
       ui.showCalibrationBanner(false);
       ui.showError(errorMsg);
@@ -464,8 +544,8 @@ function handleResetCalibration() {
 }
 
 // Attach Event Listeners
-ui.startBtn.addEventListener('click', startMonitoring);
-ui.stopBtn.addEventListener('click', stopMonitoring);
+ui.startBtn.addEventListener('click', () => startMonitoring());
+ui.stopBtn.addEventListener('click', () => stopMonitoring());
 ui.calibrateBtn.addEventListener('click', handleStartCalibration);
 ui.resetCalibrateBtn.addEventListener('click', handleResetCalibration);
 
@@ -491,10 +571,18 @@ document.addEventListener('visibilitychange', () => {
   breakReminder.handleVisibilityChange(document.hidden);
 });
 
-// Clean up camera stream if user navigates away or closes tab
-window.addEventListener('beforeunload', () => {
-  if (isMonitoring) {
-    stopMonitoring();
+// Warn user before leaving while a monitoring session is still active/unsaved
+window.addEventListener('beforeunload', (event) => {
+  if (isMonitoring && sessionStartedAt && !sessionAlreadySaved) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+
+// Reliably persist unsaved active session once via sendBeacon/keepalive when page unloads
+window.addEventListener('pagehide', () => {
+  if (isMonitoring || (sessionStartedAt && !sessionAlreadySaved)) {
+    stopMonitoring({ unloading: true });
   }
 });
 

@@ -21,6 +21,7 @@ import org.springframework.web.client.RestClient;
 @Service
 public class InsightService {
         private static final Logger log = LoggerFactory.getLogger(InsightService.class);
+        public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
         private RestClient restClient;
         private final ObjectMapper mapper = new ObjectMapper();
@@ -28,8 +29,8 @@ public class InsightService {
         @Value("${gemini.api-key:${GEMINI_API_KEY:}}")
         private String apiKey;
 
-        @Value("${gemini.model:${GEMINI_MODEL:gemini-1.5-flash}}")
-        private String model = "gemini-1.5-flash";
+        @Value("${gemini.model:${GEMINI_MODEL:" + DEFAULT_MODEL + "}}")
+        private String model = DEFAULT_MODEL;
 
         @Value("${gemini.api-url:${GEMINI_API_URL:https://generativelanguage.googleapis.com}}")
         private String apiUrl = "https://generativelanguage.googleapis.com";
@@ -334,7 +335,7 @@ public class InsightService {
 
         public String normalizeModelName(String rawModel) {
                 if (rawModel == null || rawModel.isBlank()) {
-                        return "gemini-1.5-flash";
+                        return DEFAULT_MODEL;
                 }
                 String trimmed = rawModel.trim();
                 if (trimmed.startsWith("models/")) {

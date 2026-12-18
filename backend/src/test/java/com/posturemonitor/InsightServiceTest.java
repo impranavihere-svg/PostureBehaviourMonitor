@@ -111,13 +111,13 @@ public class InsightServiceTest {
     }
 
     @Test
-    @DisplayName("normalizeModelName strips leading models/ prefix and handles null/blank")
+    @DisplayName("normalizeModelName strips leading models/ prefix and defaults to gemini-3.5-flash-lite")
     void testNormalizeModelName() {
-        assertEquals("gemini-1.5-flash", insightService.normalizeModelName("gemini-1.5-flash"));
+        assertEquals("gemini-3.5-flash-lite", insightService.normalizeModelName("gemini-3.5-flash-lite"));
+        assertEquals("gemini-3.5-flash-lite", insightService.normalizeModelName("models/gemini-3.5-flash-lite"));
         assertEquals("gemini-1.5-flash", insightService.normalizeModelName("models/gemini-1.5-flash"));
-        assertEquals("gemini-2.0-flash", insightService.normalizeModelName("models/gemini-2.0-flash"));
-        assertEquals("gemini-1.5-flash", insightService.normalizeModelName(null));
-        assertEquals("gemini-1.5-flash", insightService.normalizeModelName("   "));
+        assertEquals(InsightService.DEFAULT_MODEL, insightService.normalizeModelName(null));
+        assertEquals(InsightService.DEFAULT_MODEL, insightService.normalizeModelName("   "));
     }
 
     @Test
@@ -125,8 +125,8 @@ public class InsightServiceTest {
     void testBuildEndpointUrl() {
         insightService.setApiUrl("https://generativelanguage.googleapis.com");
         insightService.setApiVersion("v1beta");
-        String url = insightService.buildEndpointUrl("gemini-1.5-flash");
-        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent", url);
+        String url = insightService.buildEndpointUrl(InsightService.DEFAULT_MODEL);
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", url);
     }
 
     @Test
@@ -374,5 +374,33 @@ public class InsightServiceTest {
         assertNotNull(result);
         assertEquals("rule-based fallback", result.get("provider"));
         assertTrue(result.get("note").toString().contains("rate limit") || result.get("note").toString().contains("429"));
+    }
+
+    @Test
+    @DisplayName("HTTP 400 Bad Request falls back cleanly without retrying or leaking API key")
+    void testHttp400BadRequestFallback() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer mockServer = MockRestServiceServer.bindTo(builder).build();
+
+        InsightService service = new InsightService(builder);
+        service.setApiKey("secret-key-xyz-999");
+        service.setModel("gemini-3.5-flash-lite");
+
+        mockServer.expect(ExpectedCount.once(), requestTo(containsString("gemini-3.5-flash-lite:generateContent")))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withBadRequest()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"code\":400,\"message\":\"Invalid JSON payload received.\"}}"));
+
+        PostureSession session = createSampleSession(2, 3, 22.0);
+        Map<String, Object> result = service.summarize(session);
+
+        mockServer.verify();
+        assertNotNull(result);
+        assertEquals("rule-based fallback", result.get("provider"));
+        assertEquals(true, result.get("aiConfigured"));
+        assertTrue(result.get("note").toString().contains("400"));
+        assertFalse(result.get("note").toString().contains("secret-key-xyz-999"));
+        assertEquals("Moderate", result.get("riskLevel"));
     }
 }
