@@ -66,6 +66,20 @@ export function detectPose(videoElement, timestampMs) {
 }
 
 /**
+ * Releases MediaPipe PoseLandmarker resources cleanly.
+ */
+export function disposePoseLandmarker() {
+  if (poseLandmarker) {
+    try {
+      poseLandmarker.close();
+    } catch (err) {
+      console.warn('Error disposing PoseLandmarker:', err);
+    }
+    poseLandmarker = null;
+  }
+}
+
+/**
  * Expose pose connection definitions from PoseLandmarker.
  */
 export const POSE_CONNECTIONS = PoseLandmarker.POSE_CONNECTIONS;

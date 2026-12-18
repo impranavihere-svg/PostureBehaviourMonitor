@@ -12,6 +12,8 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -68,7 +70,28 @@ public class SessionController {
                 .toList();
         return Map.of("status", 400, "error", "Validation failed", "details", errors);
     }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, Object> handleMalformedJson(HttpMessageNotReadableException ex) {
+        return Map.of("status", 400, "error", "Malformed request payload",
+                "details", List.of("Request body must be valid JSON matching the session schema."));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatus(ResponseStatusException ex) {
+        int code = ex.getStatusCode().value();
+        String reason = ex.getReason() != null ? ex.getReason() : "Request failed";
+        return ResponseEntity.status(ex.getStatusCode())
+                .body(Map.of("status", code, "error", reason));
+    }
+
     @GetMapping("/sessions") public List<PostureSession> history(){ return repository.findAll(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC,"startedAt")); }
     @GetMapping("/sessions/{id}") public PostureSession get(@PathVariable Long id){ return repository.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Session not found")); }
-    @GetMapping("/sessions/{id}/insights") public Map<String,Object> getInsights(@PathVariable Long id){ return insights.summarize(repository.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Session not found"))); }
+    @GetMapping("/sessions/{id}/insights") public Map<String,Object> getInsights(@PathVariable Long id, @RequestParam(defaultValue = "false") boolean refresh){
+        PostureSession session = repository.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Session not found"));
+        List<PostureSession> history = repository.findAll(
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.ASC, "startedAt", "id"));
+        return insights.summarize(session, history, refresh);
+    }
 }

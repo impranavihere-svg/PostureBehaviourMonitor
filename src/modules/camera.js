@@ -30,11 +30,22 @@ export async function startCamera(videoElement) {
     activeStream = stream;
     videoElement.srcObject = stream;
 
-    // Wait until video has loaded enough data to play and has valid dimensions
+    // Wait until video has loaded enough data to play, with timeout safety
     await new Promise((resolve) => {
-      videoElement.onloadeddata = () => {
-        videoElement.play().then(resolve).catch(resolve);
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        videoElement.onloadeddata = null;
+        videoElement.onerror = null;
+        resolve();
       };
+      const timeoutId = setTimeout(finish, 4000);
+      videoElement.onloadeddata = () => {
+        videoElement.play().then(finish).catch(finish);
+      };
+      videoElement.onerror = finish;
     });
 
     return stream;
@@ -61,6 +72,8 @@ export function stopCamera(videoElement) {
   }
 
   if (videoElement) {
+    videoElement.onloadeddata = null;
+    videoElement.onerror = null;
     videoElement.pause();
     videoElement.srcObject = null;
   }

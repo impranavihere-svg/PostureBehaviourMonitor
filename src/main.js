@@ -18,6 +18,16 @@ import {
 import { audioAlert } from './modules/audioAlert.js';
 import { PostureMonitor } from './modules/postureMonitor.js';
 import { breakReminder } from './modules/breakReminder.js';
+import {
+  classifySessionRisk,
+  computeDashboardMetrics,
+  computeMetricBreakdown,
+  computeTimeWindowAnalytics,
+  filterAndSortSessions,
+  paginateItems,
+  renderTrendChart,
+  renderMetricBreakdownChart
+} from './modules/analytics.js';
 
 const ui = new UIController();
 const visualizer = new PoseVisualizer(ui.outputCanvas);
@@ -587,7 +597,301 @@ window.addEventListener('pagehide', () => {
 });
 
 /**
- * Loads session history from GET /api/sessions and renders table.
+ * View navigation & Health-Tech Dashboard elements
+ */
+const VIEW_META = {
+  dashboard: {
+    title: 'Dashboard',
+    subtitle: 'Posture Behaviour Monitor — Overview of your ergonomics and saved sessions'
+  },
+  monitoring: {
+    title: 'Live Monitoring',
+    subtitle: 'Real-time webcam pose detection, baseline calibration, and active alerts'
+  },
+  history: {
+    title: 'Session History',
+    subtitle: 'Search, filter, and inspect past posture sessions stored in MySQL'
+  },
+  insights: {
+    title: 'AI Insights',
+    subtitle: 'Risk assessment, head/neck analysis, and progress comparisons powered by Gemini AI'
+  }
+};
+
+function switchView(viewName) {
+  const target = VIEW_META[viewName] ? viewName : 'dashboard';
+  document.querySelectorAll('.view-section').forEach((sec) => {
+    const active = sec.getAttribute('data-view') === target;
+    sec.classList.toggle('active', active);
+    sec.classList.toggle('hidden', !active);
+  });
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-nav') === target);
+  });
+  const titleEl = document.getElementById('pageTitle');
+  const subEl = document.getElementById('pageSubtitle');
+  if (titleEl) titleEl.textContent = VIEW_META[target].title;
+  if (subEl) subEl.textContent = VIEW_META[target].subtitle;
+
+  // Close mobile sidebar drawer after selecting a view
+  document.getElementById('sidebar')?.classList.remove('open');
+  document.getElementById('sidebarBackdrop')?.classList.add('hidden');
+}
+
+function setBackendStatus(online) {
+  const pill = document.getElementById('backendStatusPill');
+  if (!pill) return;
+  pill.classList.remove('online', 'offline');
+  if (online === true) {
+    pill.textContent = 'API: Connected';
+    pill.classList.add('online');
+  } else if (online === false) {
+    pill.textContent = 'API: Offline';
+    pill.classList.add('offline');
+  } else {
+    pill.textContent = 'API: Checking…';
+  }
+}
+
+function updateDashboard(sessions) {
+  const kpis = computeDashboardMetrics(sessions);
+  const elTotal = document.getElementById('dashTotalSessions');
+  const elClean = document.getElementById('dashCleanSessions');
+  const elAvg = document.getElementById('dashAvgDuration');
+  const elAlerts = document.getElementById('dashTotalAlerts');
+  const elEvents = document.getElementById('dashTotalEvents');
+  const elRisk = document.getElementById('dashLatestRisk');
+  const elLatestMeta = document.getElementById('dashLatestSessionMeta');
+
+  if (elTotal) elTotal.textContent = String(kpis.totalSessions);
+  if (elClean) elClean.textContent = `${kpis.cleanSessions} deviation-free`;
+  if (elAvg) elAvg.textContent = `${kpis.avgDurationMinutes.toFixed(1)} min`;
+  if (elAlerts) elAlerts.textContent = String(kpis.totalAlerts);
+  if (elEvents) elEvents.textContent = `${kpis.totalEvents} sustained event${kpis.totalEvents === 1 ? '' : 's'}`;
+  if (elRisk) elRisk.textContent = kpis.latestRisk || '--';
+  if (elLatestMeta) {
+    elLatestMeta.textContent = kpis.latestSessionId ? `From Session #${kpis.latestSessionId}` : 'No sessions saved yet';
+  }
+
+  renderTrendChart(document.getElementById('trendChartContainer'), sessions);
+  renderMetricBreakdownChart(document.getElementById('metricBreakdownContainer'), computeMetricBreakdown(sessions));
+  renderWindowAnalytics(sessions);
+  renderDashboardRecentTable(sessions);
+}
+
+function renderWindowAnalytics(sessions) {
+  const { weekly, monthly } = computeTimeWindowAnalytics(sessions);
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setText('weeklySessionsBadge', `${weekly.sessions} session${weekly.sessions === 1 ? '' : 's'}`);
+  setText('weeklyDuration', `${weekly.durationMinutes.toFixed(1)} min`);
+  setText('weeklyAvgAlerts', weekly.sessions > 0 ? weekly.avgAlertsPerSession.toFixed(1) : '--');
+  setText('weeklyCleanRate', weekly.sessions > 0 ? `${weekly.cleanRatePercent}%` : '--');
+
+  setText('monthlySessionsBadge', `${monthly.sessions} session${monthly.sessions === 1 ? '' : 's'}`);
+  setText('monthlyDuration', `${monthly.durationMinutes.toFixed(1)} min`);
+  setText('monthlyAvgAlerts', monthly.sessions > 0 ? monthly.avgAlertsPerSession.toFixed(1) : '--');
+  setText('monthlyCleanRate', monthly.sessions > 0 ? `${monthly.cleanRatePercent}%` : '--');
+}
+
+function renderDashboardRecentTable(sessions) {
+  const tbody = document.getElementById('dashRecentTableBody');
+  if (!tbody) return;
+  tbody.replaceChildren();
+
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 7;
+    td.className = 'empty-events-cell';
+    td.textContent = 'No saved sessions yet. Start a live monitoring session to begin tracking.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+
+  const latest5 = filterAndSortSessions(sessions, { sort: 'newest' }).slice(0, 5);
+  for (const s of latest5) {
+    const tr = document.createElement('tr');
+    const risk = classifySessionRisk(s);
+    const mins = Math.floor((s.durationSeconds || 0) / 60);
+    const secs = (s.durationSeconds || 0) % 60;
+
+    const tdId = document.createElement('td');
+    tdId.textContent = `#${s.id}`;
+
+    const tdDate = document.createElement('td');
+    tdDate.textContent = s.startedAt ? new Date(s.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '--';
+
+    const tdDur = document.createElement('td');
+    tdDur.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+    const tdAlerts = document.createElement('td');
+    tdAlerts.textContent = String(s.totalAlerts ?? 0);
+
+    const tdEvents = document.createElement('td');
+    tdEvents.textContent = String(s.totalEvents ?? 0);
+
+    const tdRisk = document.createElement('td');
+    const pill = document.createElement('span');
+    pill.className = `risk-pill risk-${risk.toLowerCase()}`;
+    pill.textContent = risk;
+    tdRisk.appendChild(pill);
+
+    const tdAct = document.createElement('td');
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-outline btn-sm';
+    btn.type = 'button';
+    btn.textContent = 'Analyze';
+    btn.addEventListener('click', () => {
+      switchView('insights');
+      const sel = document.getElementById('aiSessionSelect');
+      if (sel) sel.value = String(s.id);
+      loadAiInsightsCenter(s.id);
+    });
+    tdAct.appendChild(btn);
+
+    tr.append(tdId, tdDate, tdDur, tdAlerts, tdEvents, tdRisk, tdAct);
+    tbody.appendChild(tr);
+  }
+}
+
+let historyCurrentPage = 1;
+const HISTORY_PAGE_SIZE = 10;
+
+function applyHistoryFilters(resetPage = false) {
+  if (resetPage) historyCurrentPage = 1;
+  const search = document.getElementById('historySearchInput')?.value || '';
+  const risk = document.getElementById('historyRiskFilter')?.value || 'ALL';
+  const sort = document.getElementById('historySortSelect')?.value || 'newest';
+  const filtered = filterAndSortSessions(cachedSessions, { search, risk, sort });
+  const pageData = paginateItems(filtered, historyCurrentPage, HISTORY_PAGE_SIZE);
+  historyCurrentPage = pageData.currentPage;
+
+  ui.renderHistoryTable(pageData.items, handleSelectHistoricalSession);
+
+  const infoEl = document.getElementById('historyPageInfo');
+  const prevBtn = document.getElementById('historyPrevBtn');
+  const nextBtn = document.getElementById('historyNextBtn');
+  if (infoEl) {
+    infoEl.textContent = `Page ${pageData.currentPage} of ${pageData.totalPages} (${pageData.totalItems} session${pageData.totalItems === 1 ? '' : 's'})`;
+  }
+  if (prevBtn) prevBtn.disabled = !pageData.hasPrev;
+  if (nextBtn) nextBtn.disabled = !pageData.hasNext;
+}
+
+function populateAiSessionSelector(sessions) {
+  const sel = document.getElementById('aiSessionSelect');
+  const btn = document.getElementById('aiAnalyzeBtn');
+  if (!sel || !btn) return;
+  const previousValue = sel.value;
+  sel.replaceChildren();
+
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'No saved sessions available';
+    sel.appendChild(opt);
+    btn.disabled = true;
+    return;
+  }
+
+  const ordered = filterAndSortSessions(sessions, { sort: 'newest' });
+  for (const s of ordered) {
+    const opt = document.createElement('option');
+    opt.value = String(s.id);
+    const risk = classifySessionRisk(s);
+    const dt = s.startedAt ? new Date(s.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    opt.textContent = `Session #${s.id} — ${dt} (${s.totalEvents ?? 0} events, ${risk} Risk)`;
+    sel.appendChild(opt);
+  }
+
+  if (previousValue && ordered.some((s) => String(s.id) === previousValue)) {
+    sel.value = previousValue;
+  }
+  btn.disabled = !sel.value;
+}
+
+async function loadAiInsightsCenter(sessionId) {
+  const id = sessionId || document.getElementById('aiSessionSelect')?.value;
+  if (!id) return;
+
+  const btn = document.getElementById('aiAnalyzeBtn');
+  const statusEl = document.getElementById('aiCenterStatus');
+  const emptyEl = document.getElementById('aiCenterEmpty');
+  const resultsEl = document.getElementById('aiCenterResults');
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Analyzing…';
+  }
+  if (statusEl) statusEl.textContent = `Analyzing Session #${id} with backend & Gemini AI…`;
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/sessions/${id}/insights`);
+    if (!response.ok) throw new Error(`API returned ${response.status}`);
+    const data = await response.json();
+
+    const providerStr = String(data.provider || 'rule-based');
+    const isGemini = providerStr.toLowerCase().includes('gemini');
+    const banner = document.getElementById('aiCenterProviderBanner');
+    if (banner) banner.classList.toggle('is-fallback', !isGemini);
+
+    const provEl = document.getElementById('aiCenterProvider');
+    if (provEl) provEl.textContent = providerStr;
+
+    const risk = String(data.riskLevel || 'Low');
+    const riskPill = document.getElementById('aiCenterRiskPill');
+    if (riskPill) {
+      riskPill.className = `risk-pill risk-${risk.toLowerCase()}`;
+      riskPill.textContent = `${risk} Risk`;
+    }
+
+    const riskReasonEl = document.getElementById('aiCenterRiskReason');
+    if (riskReasonEl) riskReasonEl.textContent = data.riskReasoning || `Assessed as ${risk} risk from ${data.deviationEvents ?? 0} event(s).`;
+
+    const repEl = document.getElementById('aiCenterRepeated');
+    if (repEl) repEl.textContent = data.repeatedDeviations || 'No repeated deviation summary returned.';
+
+    const hnEl = document.getElementById('aiCenterHeadNeck');
+    if (hnEl) hnEl.textContent = data.headNeckAnalysis || 'No Head / Neck angle pattern data available.';
+
+    const compEl = document.getElementById('aiCenterComparison');
+    if (compEl) compEl.textContent = data.comparison?.summaryText || 'No earlier saved session exists for comparison.';
+
+    const progBadge = document.getElementById('aiCenterProgressBadge');
+    const progText = document.getElementById('aiCenterProgressText');
+    if (progBadge) progBadge.textContent = data.progressTracking?.trendStatus || 'Insufficient data';
+    if (progText) progText.textContent = data.progressTracking?.summaryText || 'Complete additional sessions to track progress over time.';
+
+    ui.renderInsightSummary(document.getElementById('aiCenterSummary'), data.summary);
+    ui.renderInsightRecommendation(document.getElementById('aiCenterRecommendation'), data.recommendation);
+
+    const noteEl = document.getElementById('aiCenterNote');
+    if (noteEl) noteEl.textContent = data.note || data.method || 'Not a medical assessment.';
+
+    emptyEl?.classList.add('hidden');
+    resultsEl?.classList.remove('hidden');
+    if (statusEl) {
+      statusEl.textContent = isGemini
+        ? (data.cached ? 'Gemini-generated insights loaded (cached).' : 'Gemini-generated insights loaded.')
+        : 'Rule-based fallback shown (Gemini unavailable or not configured).';
+    }
+  } catch (err) {
+    console.error('Could not load AI Insights Center data:', err);
+    if (statusEl) statusEl.textContent = 'Unable to load insights. Verify Spring Boot & MySQL are running.';
+  } finally {
+    if (btn) {
+      btn.disabled = !document.getElementById('aiSessionSelect')?.value;
+      btn.textContent = 'Analyze Selected Session';
+    }
+  }
+}
+
+/**
+ * Loads session history from GET /api/sessions and updates all views.
  */
 async function loadSessionHistory() {
   ui.setHistoryLoading(true);
@@ -597,11 +901,17 @@ async function loadSessionHistory() {
       throw new Error(`HTTP ${response.status}`);
     }
     const sessions = await response.json();
-    cachedSessions = sessions || [];
-    ui.renderHistoryTable(cachedSessions, handleSelectHistoricalSession);
+    cachedSessions = Array.isArray(sessions) ? sessions : [];
+    setBackendStatus(true);
+    updateDashboard(cachedSessions);
+    applyHistoryFilters();
+    populateAiSessionSelector(cachedSessions);
     ui.setHistoryError(null);
   } catch (err) {
     console.warn('Could not load session history:', err);
+    setBackendStatus(false);
+    updateDashboard([]);
+    populateAiSessionSelector([]);
     ui.setHistoryError('Could not connect to backend API. Start Spring Boot and MySQL to view saved history.');
   } finally {
     ui.setHistoryLoading(false);
@@ -697,6 +1007,41 @@ if (insightsButton) {
     }
   });
 }
+
+// Sidebar Navigation & Quick Action Listeners
+document.querySelectorAll('.nav-item').forEach((btn) => {
+  btn.addEventListener('click', () => switchView(btn.getAttribute('data-nav')));
+});
+document.getElementById('quickStartMonitoringBtn')?.addEventListener('click', () => switchView('monitoring'));
+document.getElementById('dashViewHistoryBtn')?.addEventListener('click', () => switchView('history'));
+document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
+  document.getElementById('sidebar')?.classList.toggle('open');
+  document.getElementById('sidebarBackdrop')?.classList.toggle('hidden');
+});
+document.getElementById('sidebarBackdrop')?.addEventListener('click', () => {
+  document.getElementById('sidebar')?.classList.remove('open');
+  document.getElementById('sidebarBackdrop')?.classList.add('hidden');
+});
+
+// History Search / Filter / Sort / Pagination Listeners
+document.getElementById('historySearchInput')?.addEventListener('input', () => applyHistoryFilters(true));
+document.getElementById('historyRiskFilter')?.addEventListener('change', () => applyHistoryFilters(true));
+document.getElementById('historySortSelect')?.addEventListener('change', () => applyHistoryFilters(true));
+document.getElementById('historyPrevBtn')?.addEventListener('click', () => {
+  historyCurrentPage = Math.max(1, historyCurrentPage - 1);
+  applyHistoryFilters(false);
+});
+document.getElementById('historyNextBtn')?.addEventListener('click', () => {
+  historyCurrentPage += 1;
+  applyHistoryFilters(false);
+});
+
+// AI Insights Center Listeners
+document.getElementById('aiSessionSelect')?.addEventListener('change', (e) => {
+  const btn = document.getElementById('aiAnalyzeBtn');
+  if (btn) btn.disabled = !e.target.value;
+});
+document.getElementById('aiAnalyzeBtn')?.addEventListener('click', () => loadAiInsightsCenter());
 
 // Initialize on page load
 initApp();

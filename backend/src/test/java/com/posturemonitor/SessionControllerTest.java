@@ -195,4 +195,15 @@ public class SessionControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Validation failed"));
     }
+
+    @Test
+    @DisplayName("POST /api/sessions with malformed JSON returns consistent 400 error payload")
+    void testMalformedJsonReturns400() throws Exception {
+        mockMvc.perform(post("/api/sessions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Malformed request payload"));
+    }
 }
